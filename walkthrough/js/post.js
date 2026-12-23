@@ -131,23 +131,30 @@
     'vec3 yc(vec3 c){ return vec3(dot(c, vec3(0.25, 0.5, 0.25)), dot(c, vec3(0.5, 0.0, -0.5)), dot(c, vec3(-0.25, 0.5, -0.25))); }',
     'vec3 cy(vec3 c){ return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }',
     'void main(){',
-    '  vec2 q = vUv*inRes, base = floor(q - jit), lim = 0.5/inRes; vec3 sum = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0); float ws = 0.0, near = 1e9, best = 9.0;',
+    '  vec2 q = vUv*inRes, base = floor(q - jit), lim = 0.5/inRes; vec3 sum = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0); float ws = 0.0, near = 1e9, best = 9.0, r2 = outRes.x*outRes.x/(inRes.x*inRes.x);',
     '  for (int n = 0; n < 5; n++) {',
     '    vec2 k = n == 0 ? vec2(0.0) : n == 1 ? vec2(1.0, 0.0) : n == 2 ? vec2(-1.0, 0.0) : n == 3 ? vec2(0.0, 1.0) : vec2(0.0, -1.0);',
     '    vec2 t = base + k + 0.5, o = t + jit - q; vec4 s = texture2D(tCur, clamp(t/inRes, lim, 1.0 - lim));',
-    '    vec3 c = yc(tm(s.rgb)); float d2 = dot(o, o), w = exp(-2.6*d2); sum += c*w; ws += w; m1 += c; m2 += c*c; best = min(best, d2); near = min(near, s.a);',
+    '    vec3 c = yc(tm(s.rgb)); float d2 = dot(o, o), w = exp(-2.2*d2*r2) + 0.003*exp(-2.6*d2); sum += c*w; ws += w; m1 += c; m2 += c*c; best = min(best, d2); near = min(near, s.a);',
     '  }',
     '  vec3 cur = sum/ws, mu = m1/5.0, sg = sqrt(max(m2/5.0 - mu*mu, vec3(0.0)));',
     '  vec3 vp = vec3(near*(vUv*2.0 - 1.0 + P.zw)/P.xy, -near); vec4 pc = prevVP*(camW*vec4(vp, 1.0)); vec2 puv = pc.xy/pc.w*0.5 + 0.5;',
     '  bool off = reset > 0.5 || pc.w <= 0.0 || puv.x < 0.0 || puv.y < 0.0 || puv.x > 1.0 || puv.y > 1.0;',
     '  if (off) { gl_FragColor = vec4(itm(max(cy(cur), vec3(0.0))), 1.0); return; }',
-    '  vec3 h = yc(tm(max(texture2D(tHist, puv).rgb, vec3(0.0))));',
-    '  float move = length((puv - vUv)*outRes);',
-    '  vec3 half_ = sg*mix(1.9, 1.15, clamp(move*0.25, 0.0, 1.0)) + 0.004, dv = h - mu, a = abs(dv/half_); float ma = max(a.x, max(a.y, a.z));',
+    '  float move = length((puv - vUv)*outRes); vec3 h;',
+    '  if (move < 0.02 || sg.x < 0.012) h = texture2D(tHist, puv).rgb;',    // still, or a plain wall: one plain read is enough
+    '  else {', // the past read with a sharp (Catmull-Rom) filter, so moving does not soften it a little more each frame
+    '    vec2 sp = puv*outRes, t1 = floor(sp - 0.5) + 0.5, f = sp - t1, w0 = f*(-0.5 + f*(1.0 - 0.5*f)), w1 = 1.0 + f*f*(-2.5 + 1.5*f), w2 = f*(0.5 + f*(2.0 - 1.5*f)), w3 = f*f*(-0.5 + 0.5*f), wm = w1 + w2;',
+    '    vec2 a0 = (t1 - 1.0)/outRes, a3 = (t1 + 2.0)/outRes, am = (t1 + w2/wm)/outRes;',
+    '    vec4 q0 = vec4(texture2D(tHist, vec2(am.x, a0.y)).rgb, 1.0)*wm.x*w0.y + vec4(texture2D(tHist, vec2(a0.x, am.y)).rgb, 1.0)*w0.x*wm.y + vec4(texture2D(tHist, am).rgb, 1.0)*wm.x*wm.y + vec4(texture2D(tHist, vec2(a3.x, am.y)).rgb, 1.0)*w3.x*wm.y + vec4(texture2D(tHist, vec2(am.x, a3.y)).rgb, 1.0)*wm.x*w3.y;',
+    '    h = q0.rgb/q0.a;',
+    '  }',
+    '  h = yc(tm(max(h, vec3(0.0))));',
+    '  vec3 half_ = sg*mix(2.4, 1.25, clamp(move*0.25, 0.0, 1.0)) + 0.004, dv = h - mu, a = abs(dv/half_); float ma = max(a.x, max(a.y, a.z));',
     '  if (ma > 1.0) h = mu + dv/ma;',
-    '  float close = exp(-best*3.0);',                                   // this frame has a sample right here
-    '  float k = mix(keep*0.35, keep, close) + clamp(move*0.012, 0.0, 0.12);',
-    '  k = max(k, (0.25 + 0.75*close)/(age + 1.0));',                     // after a cut the first frames count for more, so it sharpens at once
+    '  float close = exp(-2.2*best*r2);',                                   // this frame has a sample right here
+    '  float k = mix(move < 0.02 ? 0.01 : 0.045, keep, close) + clamp(move*0.004, 0.0, 0.06);',
+    '  k = max(k, (0.2 + 0.8*close)/(age*0.5 + 1.0));',                     // after a cut the first frames count for more, so it sharpens at once
     '  gl_FragColor = vec4(itm(clamp(cy(mix(h, cur, k)), 0.0, 0.995)), 1.0);',
     '}',
   ].join('\n');
@@ -192,12 +199,44 @@
   ].join('\n');
 
   const LEVELS = {
-    high: { ao: 10, shafts: 14, aoScale: 0.5, foliage: 1, out: 1.0, bloom: 4 },
-    balanced: { ao: 7, shafts: 9, aoScale: 0.4, foliage: 0.6, out: 1.0, bloom: 4 },
-    light: { ao: 0, shafts: 0, aoScale: 0.5, foliage: 0.25, out: 1.0, bloom: 3 },
+    high: { ao: 10, shafts: 14, aoScale: 0.5, foliage: 1, bloom: 4 },
+    balanced: { ao: 7, shafts: 9, aoScale: 0.4, foliage: 0.6, bloom: 4 },
+    light: { ao: 0, shafts: 0, aoScale: 0.5, foliage: 0.25, bloom: 3 },
   };
 
+  /* Work the eye cannot see, taken out of the standard materials (only when this pipeline is running, since its
+     frame-to-frame smoothing is what makes the first one possible):
+       shadows     6 samples on a disk turned differently each frame, in place of 17 fixed ones
+       room lamps  the gloss of a lamp is worked out only on surfaces smooth enough to show it
+       sky mirror  very rough surfaces take the sky's soft light instead of looking up a reflection */
+  let trimmed = false;
+  function trimShaders() {
+    if (trimmed) return;
+    trimmed = true;
+    const C = T.ShaderChunk;
+    const swap = (name, from, to) => { const was = C[name], now = was.replace(from, () => to); if (now === was) console.warn('shader left as it was:', name); C[name] = now; };
+    const sh = C.shadowmap_pars_fragment, i = sh.indexOf('#if defined( SHADOWMAP_TYPE_PCF )'), j = sh.indexOf('#elif defined( SHADOWMAP_TYPE_PCF_SOFT )');
+    if (i > 0 && j > i) C.shadowmap_pars_fragment = sh.slice(0, i) + [
+      '#if defined( SHADOWMAP_TYPE_PCF )',
+      '  vec2 texel = vec2(1.0)/shadowMapSize; shadow = 0.0;', // the turn of the disk for this frame travels in the far decimals of the radius
+      '  float turn = 6.2832*fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + fract(shadowRadius*100.0));',
+      '  for (int k = 0; k < 6; k++) { float a = float(k)*2.39996 + turn, d = sqrt((float(k) + 0.5)/6.0)*shadowRadius; shadow += texture2DCompare(shadowMap, shadowCoord.xy + vec2(cos(a), sin(a))*d*texel, shadowCoord.z); }',
+      '  shadow /= 6.0;', ''].join('\n') + sh.slice(j);
+    else console.warn('shadow filter left as it was');
+    swap('lights_fragment_begin', 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );', [
+      '#ifdef STANDARD',
+      '  if (material.roughness > 0.5) reflectedLight.directDiffuse += directLight.color*saturate(dot(geometryNormal, directLight.direction))*BRDF_Lambert(material.diffuseColor);',
+      '  else',
+      '#endif',
+      '  RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );'].join('\n'));
+    swap('lights_fragment_maps', 'radiance += getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );',
+      'if (material.roughness < 0.8) radiance += getIBLRadiance( geometryViewDir, geometryNormal, material.roughness ); else radiance += iblIrradiance*RECIPROCAL_PI;');
+    // the inner picture is smaller than the finished one, so textures would be read too coarsely: ask for finer detail
+    swap('map_fragment', 'texture2D( map, vMapUv )', 'texture2D( map, vMapUv, -0.9 )');
+  }
+
   A.buildPost = function (renderer, scene, camera) {
+    trimShaders();
     const tri = new T.BufferGeometry();
     tri.setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     tri.setAttribute('uv', new T.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
@@ -217,26 +256,37 @@
     const mFinal = mat(FINAL_FRAG, { tMap: V(null), tBloom: V(null), px: V(v2()), bloom: V(0.5), exposure: V(1), sharp: V(0.35), shadowTint: V(v3(1, 1, 1)), lightTint: V(v3(1, 1, 1)), sat: V(1.04), contrast: V(0.12), vig: V(0.16), frame: uFrame });
 
     const rt = (w, h, o) => new T.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), Object.assign({ type: T.HalfFloatType, format: T.RGBAFormat, depthBuffer: false, generateMipmaps: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter }, o || {}));
-    let R = null, outW = 0, outH = 0, inW = 0, inH = 0, scale = 0.75, level = 'high', L = LEVELS.high, fr = 0, age = 0, reset = true;
-    const prevVP = new T.Matrix4(), lastPos = new T.Vector3(1e9, 0, 0), proj = new T.Matrix4(), projI = new T.Matrix4(), lastCut = { v: '' };
+    let R = null, outW = 0, outH = 0, inW = 0, inH = 0, scale = 0.75, level = 'high', L = LEVELS.high, now = 0.75, still = 0, fr = 0, age = 0, reset = true;
+    const REST = 8; // frames without moving before the finer picture is used
+    const prevVP = new T.Matrix4(), lastPos = new T.Vector3(1e9, 0, 0), proj = new T.Matrix4(), projI = new T.Matrix4(), lastCut = { v: '' }, lastM = new T.Matrix4();
 
     const drop = (keys) => { if (R) for (const k of keys) { const v = R[k]; if (!v) continue; (Array.isArray(v) ? v : [v]).forEach((t) => { if (t.depthTexture) t.depthTexture.dispose(); t.dispose(); }); delete R[k]; } };
-    // the small pictures, drawn at the inner size; remade when the speed asks for another size (the full-size past is kept)
-    function buildIn() {
-      drop(['scene', 'mix', 'ao', 'ao2']);
-      inW = Math.max(160, Math.round(outW * scale)); inH = Math.max(90, Math.round(outH * scale));
-      const dt = new T.DepthTexture(inW, inH, T.UnsignedIntType);
+    /* The small pictures, drawn at the inner size; remade when the speed asks for another size (the full-size
+       past is kept). Two sets: one for moving, and a larger one used while the viewer stands still, when
+       fine lettering and grain matter more than speed. */
+    const STILL = 0.8;
+    function inner(k) {
+      const w = Math.max(160, Math.round(outW * k)), h = Math.max(90, Math.round(outH * k)), dt = new T.DepthTexture(w, h, T.UnsignedIntType);
       dt.minFilter = dt.magFilter = T.NearestFilter;
-      const aw = Math.round(inW * L.aoScale), ah = Math.round(inH * L.aoScale);
-      R.scene = rt(inW, inH, { depthBuffer: true, depthTexture: dt }); R.mix = rt(inW, inH, { minFilter: T.NearestFilter, magFilter: T.NearestFilter }); R.ao = rt(aw, ah); R.ao2 = rt(aw, ah);
+      const aw = Math.round(w * L.aoScale), ah = Math.round(h * L.aoScale), near = { minFilter: T.NearestFilter, magFilter: T.NearestFilter };
+      return { k, w, h, scene: rt(w, h, { depthBuffer: true, depthTexture: dt }), mix: rt(w, h, near), ao: rt(aw, ah), ao2: rt(aw, ah) };
     }
+    const freeIn = (n) => { const q = sets[n]; if (q) { for (const t of [q.scene, q.mix, q.ao, q.ao2]) { if (t.depthTexture) t.depthTexture.dispose(); t.dispose(); } delete sets[n]; } };
+    const sets = {};
+    function useIn(n) {
+      const k = n === 'still' ? Math.max(STILL, scale) : scale;
+      if (sets[n] && sets[n].k !== k) freeIn(n);
+      const q = sets[n] || (sets[n] = inner(k));
+      R.scene = q.scene; R.mix = q.mix; R.ao = q.ao; R.ao2 = q.ao2; inW = q.w; inH = q.h; now = k;
+    }
+    function buildIn() { freeIn('move'); useIn('move'); }
     function build() {
       drop(['hist', 'down', 'up']);
       R = R || {};
       R.hist = [rt(outW, outH), rt(outW, outH)]; R.down = []; R.up = [];
       let w = outW / 2, h = outH / 2; // the glow is soft: it starts at a quarter of the size
       for (let i = 0; i < L.bloom; i++) { w = Math.round(w / 2); h = Math.round(h / 2); R.down.push(rt(w, h)); if (i < L.bloom - 1) R.up.push(rt(w, h)); }
-      buildIn();
+      freeIn('still'); buildIn();
       reset = true;
     }
     const pass = (m, target) => { quad.material = m; renderer.setRenderTarget(target); renderer.render(qs, qc); };
@@ -280,8 +330,7 @@
     const lerp = (a, b, k) => a + (b - a) * k;
 
     const fx = {
-      get level() { return level; }, get scale() { return scale; }, get size() { return [inW, inH, outW, outH]; }, LEVELS, uniforms: { ao: mAO.uniforms, mix: mMix.uniforms, taa: mTAA.uniforms, final: mFinal.uniforms },
-      out() { return L.out; },
+      get level() { return level; }, get scale() { return scale; }, get resting() { return still > REST; }, rest: true, get size() { return [inW, inH, outW, outH]; }, LEVELS, uniforms: { ao: mAO.uniforms, mix: mMix.uniforms, taa: mTAA.uniforms, final: mFinal.uniforms },
       setLevel(n) { if (!LEVELS[n]) n = 'high'; level = n; L = LEVELS[n]; mAO.defines.AO_TAPS = L.ao; mAO.defines.SHAFT_STEPS = L.shafts; mAO.needsUpdate = true; if (outW) { build(); } if (A.setFoliage) A.setFoliage(L.foliage); },
       setSize(w, h) { w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h)); if (R && w === outW && h === outH) return; outW = w; outH = h; build(); },
       setScale(s) { s = Math.min(1, Math.max(0.5, s)); if (Math.abs(s - scale) < 0.02) return false; scale = s; if (outW) buildIn(); return true; },
@@ -312,14 +361,21 @@
         camera.updateMatrixWorld();
         camera.updateProjectionMatrix();
         proj.copy(camera.projectionMatrix); projI.copy(camera.projectionMatrixInverse);
+        {
+          const m = camera.matrixWorld.elements, l = lastM.elements; let d = 0;
+          for (let i = 0; i < 16; i++) d += Math.abs(m[i] - l[i]);
+          still = d < 1e-4 && !reset ? still + 1 : 0; lastM.copy(camera.matrixWorld);
+          useIn(fx.rest && still > REST ? 'still' : 'move');
+        }
         // a different fraction of a pixel each frame; longer cycles when the frame is drawn smaller
-        const cyc = Math.max(8, Math.min(32, Math.round(8 / (scale * scale)))), k = (fr % cyc) + 1, jx = halton(k, 2) - 0.5, jy = halton(k, 3) - 0.5;
+        const cyc = Math.max(8, Math.min(32, Math.round(8 / (now * now)))), k = (fr % cyc) + 1, jx = halton(k, 2) - 0.5, jy = halton(k, 3) - 0.5;
         const e = camera.projectionMatrix.elements;
         e[8] += (2 * jx) / inW; e[9] += (2 * jy) / inH;
         camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
 
         const auto = renderer.autoClear;
         for (const k in pre) { let v = true; for (let g = pre[k].grp; g; g = g.parent) if (!g.visible) v = false; pre[k].mesh.visible = v; }
+        if (A.sun) A.sun.shadow.radius = 3.2 + (((fr * 0.61803399) % 1) * 0.98 + 0.01) * 0.01; // turns the shadow samples each frame
         renderer.autoClear = true;
         renderer.setRenderTarget(R.scene);
         renderer.render(preScene, camera);
@@ -367,7 +423,7 @@
           mUp.uniforms.tMap.value = from.texture; mUp.uniforms.tBase.value = R.down[i].texture; mUp.uniforms.px.value.set(0.5 / from.width, 0.5 / from.height);
           pass(mUp, R.up[i]); from = R.up[i];
         }
-        mFinal.uniforms.tMap.value = h1.texture; mFinal.uniforms.tBloom.value = from.texture; mFinal.uniforms.px.value.set(1 / outW, 1 / outH);
+        mFinal.uniforms.tMap.value = h1.texture; mFinal.uniforms.tBloom.value = from.texture; mFinal.uniforms.px.value.set(1 / outW, 1 / outH); mFinal.uniforms.sharp.value = 0.4 + 0.5 * (1 - now);
         pass(mFinal, null);
         renderer.autoClear = auto;
         camera.projectionMatrix.copy(proj); camera.projectionMatrixInverse.copy(projI);

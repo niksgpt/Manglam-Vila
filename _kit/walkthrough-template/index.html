@@ -7,7 +7,7 @@
 <link rel="icon" href="data:,">
 <style>
   :root {
-    --ink: #f4efe6; --dim: #c9c0b1; --panel: rgba(24, 20, 17, 0.62); --line: rgba(244, 239, 230, 0.16);
+    --ink: #f4efe6; --dim: #c9c0b1; --panel: rgba(24, 20, 17, 0.8); --line: rgba(244, 239, 230, 0.16);
     --brass: #d2a85c; --brass-ink: #1d1712;
   }
   * { box-sizing: border-box; }
@@ -15,8 +15,7 @@
     font: 14px/1.4 "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif; }
   #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
   #view.dragging { cursor: grabbing; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
-    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; } /* no blurred glass: it would be redrawn over the 3D view every frame */
   #caption { position: fixed; left: 16px; top: 16px; padding: 10px 14px 11px; min-width: 150px; pointer-events: none;
     transition: opacity .35s; }
   #caption .name { font-size: 18px; font-weight: 600; letter-spacing: .01em; }
@@ -148,23 +147,23 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.min.js"></script>
 <script>document.write('<script src="js/plan-data.js?t=' + Date.now() + '"><\/script>');</script>
 <script>document.write('<script src="js/plan-data-ground.js?t=' + Date.now() + '"><\/script>');</script>
-<script src="js/site-data.js?v=98"></script>
-<script src="js/plan.js?v=98"></script>
-<script src="js/materials.js?v=98"></script>
-<script src="js/styles.js?v=98"></script>
-<script src="js/wallpaper-data.js?v=98"></script>
-<script src="js/shell.js?v=98"></script>
-<script src="js/models-data.js?v=98"></script>
-<script src="js/foliage-data.js?v=98"></script>
-<script src="js/models.js?v=98"></script>
-<script src="js/furniture.js?v=98"></script>
-<script src="js/furniture-ground.js?v=98"></script>
-<script src="js/lighting.js?v=98"></script>
-<script src="js/music.js?v=98"></script>
-<script src="js/tour.js?v=98"></script>
-<script src="js/surfaces.js?v=98"></script>
-<script src="js/nature.js?v=98"></script>
-<script src="js/post.js?v=98"></script>
-<script src="js/main.js?v=98"></script>
+<script src="js/site-data.js?v=102"></script>
+<script src="js/plan.js?v=102"></script>
+<script src="js/materials.js?v=102"></script>
+<script src="js/styles.js?v=102"></script>
+<script src="js/wallpaper-data.js?v=102"></script>
+<script src="js/shell.js?v=102"></script>
+<script src="js/models-data.js?v=102"></script>
+<script src="js/foliage-data.js?v=102"></script>
+<script src="js/models.js?v=102"></script>
+<script src="js/furniture.js?v=102"></script>
+<script src="js/furniture-ground.js?v=102"></script>
+<script src="js/lighting.js?v=102"></script>
+<script src="js/music.js?v=102"></script>
+<script src="js/tour.js?v=102"></script>
+<script src="js/surfaces.js?v=102"></script>
+<script src="js/nature.js?v=102"></script>
+<script src="js/post.js?v=102"></script>
+<script src="js/main.js?v=102"></script>
 </body>
 </html>

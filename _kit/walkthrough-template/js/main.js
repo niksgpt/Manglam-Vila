@@ -166,10 +166,18 @@
       camera.lookAt(14, 4, 18);
     }
 
-    // the canvas keeps its size; with the pipeline only the inner picture is drawn smaller when frames are slow
+    /* The finished picture is drawn at the screen's own pixels, whatever its display scale (100%, 125%, 200%, a
+       phone's 3x), up to a budget of pixels rather than a fixed scale. 2.1 million covers a full-HD screen
+       exactly; machines that prove quick are given more (govern, below), so sharp phone, MacBook and 4K screens
+       fill in, while a 4K screen on modest graphics stays smooth. The inner picture is smaller still when needed. */
+    const PIXELS = 2.1e6, PIXELS_MIN = 1.3e6, PIXELS_MAX = 6.5e6;
+    let budget = PIXELS;
+    const outScale = () => Math.min(window.devicePixelRatio || 1, Math.sqrt(budget / Math.max(1, canvas.clientWidth * canvas.clientHeight)));
+    let fitDpr = 0;
     function fit() {
+      fitDpr = window.devicePixelRatio;
       const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
-      if (post) { const k = Math.min(window.devicePixelRatio || 1, post.out()); const pw = Math.round(w * k), ph = Math.round(h * k); if (canvas.width !== pw || canvas.height !== ph) renderer.setSize(pw, ph, false); post.setSize(pw, ph); }
+      if (post) { const k = outScale(), pw = Math.round(w * k), ph = Math.round(h * k); if (canvas.width !== pw || canvas.height !== ph) renderer.setSize(pw, ph, false); post.setSize(pw, ph); }
       else renderer.setSize(w, h, false);
     }
     A.fit = fit;
@@ -183,24 +191,32 @@
     window.addEventListener('resize', resize);
     resize();
 
-    let last = performance.now(), acc = 0, count = 0, warm = 0;
+    let last = performance.now(), acc = 0, count = 0, warm = 0, restAcc = 0, restN = 0;
     /* With the pipeline: aim for a steady 30 to 60 frames a second. The inner picture shrinks first (the
        temporal upscale hides most of it); if that is not enough on this machine, the effects step down a level. */
-    let low = 0, tooBig = 9, tooBigAt = 0;
+    let low = 0, tooBig = 9, tooBigAt = 0, budgetCap = PIXELS_MAX;
+    const setBudget = (b) => { b = Math.min(PIXELS_MAX, Math.max(PIXELS_MIN, b)); if (Math.abs(b - budget) < 1e4) return false; const k = outScale(); budget = b; if (Math.abs(outScale() - k) < 0.02) return false; fit(); return true; };
+    // room to spare: the inner picture grows to full size first, then the finished one toward the screen's own pixels
+    function grow(now) {
+      const up = Math.min(1, post.scale * 1.1); // but not straight back to a size that was just too slow
+      if (post.scale < 0.99) { if (up < tooBig || now - tooBigAt > 30000) post.setScale(up); }
+      else if (outScale() < (window.devicePixelRatio || 1) - 0.01 && budget * 1.75 <= budgetCap * 1.01) setBudget(budget * 1.75);
+    }
     const order = ['high', 'balanced', 'light'];
     function govern(avg) {
       if (document.hidden || A.holdScale) return; // an unseen page runs slowly on purpose: that says nothing about speed
       const now = performance.now();
       if (avg > 1 / 34) {
-        if (post.setScale(post.scale * (avg > 1 / 22 ? 0.82 : 0.9))) { tooBig = post.scale * 1.08; tooBigAt = now; low = 0; }
+        if (budget > PIXELS * 1.01) { budgetCap = budget / 1.75; setBudget(budget / 1.75); low = 0; } // more than this machine can carry: remembered
+        else if (post.setScale(post.scale * (avg > 1 / 22 ? 0.82 : 0.9))) { tooBig = post.scale * 1.08; tooBigAt = now; low = 0; }
         else if (avg > 1 / 27 && A.fxAuto !== false && ++low >= 3) { // already at its smallest and still slow
           const i = order.indexOf(post.level);
-          if (i < 2) { low = 0; A.setEffects(order[i + 1], true); }
+          low = 0;
+          if (i < 2) A.setEffects(order[i + 1], true); else setBudget(PIXELS_MIN);
         }
       } else {
         low = 0;
-        const up = post.scale * 1.06; // sharpen again, but not straight back to a size that was just too slow
-        if (avg < 1 / 50 && (up < tooBig || now - tooBigAt > 30000)) post.setScale(up);
+        if (avg < 1 / 50) grow(now);
       }
       warm = 20; // let the new size settle before judging again
     }
@@ -220,7 +236,7 @@
       if (!want) try { want = localStorage.getItem('mv-effects'); } catch (err) { /* first visit */ }
       if (post) { if (order.includes(want)) A.setEffects(want); else A.setEffects('high', true); }
     }
-    A.perf = { fps: 0, pr };
+    A.perf = { fps: 0, pr, govern, grow: () => grow(performance.now()), get out() { return outScale(); }, get budget() { return budget; } }; // for checking
     function frame(now) {
       const raw = (now - last) / 1000, dt = Math.min(0.1, raw);
       last = now;
@@ -231,7 +247,12 @@
       // Keep the motion smooth: if frames are slow, draw at a lower resolution; if
       // there is headroom, sharpen up again. (Not judged while the sun is being moved:
       // those frames redraw the shadows and are slower for a moment.)
-      if (raw < 0.5 && ++warm > 40 && !changing) {
+      if (post && window.devicePixelRatio !== fitDpr) resize(); // moved to another screen, or the display scale changed
+      if (post && post.resting) { // standing still uses the finer picture on purpose: slow frames say nothing, quick ones show room to spare
+        acc = 0; count = 0; warm = 20;
+        if (raw < 0.5 && !changing) { restAcc += raw; if (++restN >= 40) { const avg = restAcc / restN; restAcc = 0; restN = 0; if (avg < 1 / 50 && !document.hidden && !A.holdScale) grow(performance.now()); } }
+      }
+      else if (raw < 0.5 && ++warm > 40 && !changing) {
         acc += raw; count++;
         if (count >= 24) {
           const avg = acc / count;

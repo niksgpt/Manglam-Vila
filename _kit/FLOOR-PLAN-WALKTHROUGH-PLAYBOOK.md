@@ -447,6 +447,20 @@ Notes on 49–50:
 
 85. `what are the sizes of bed in rooms?` / `ground floor master bedroom and guest room have 6ft by 6ft bed` / `1st floor bedroom has 6ft which is touched to wall and 6.5ft, basically 6ft by 6.5ft`; then: `then push it`; reply to "Should the 6' be the whole bed, headboard included, not just the mattress?": `Mattress is right`
 
+88. `my pc is at 125%, what will happen if the system is at 100% after this ifx?`; then, to a limit on total pixels in place of the 125% limit: `yes, make that change and push it`
+
+Notes on 88: the finished picture is drawn at the screen's own pixels at any display scale, up to a budget of pixels (`PIXELS` in `main.js`, 2.1 million: a full-HD screen exactly), in place of the fixed 1.25 of 87. 100%, 125% and 150% on a full-HD screen all come out one to one. Machines that prove quick, walking or standing still, are given more (`grow`: the inner picture to full size first, then the budget up to 6.5 million), so MacBooks and phones fill in to their full sharpness; one that slows down gives the extra back and remembers it (`budgetCap`). A 4K screen on modest graphics starts at about half its pixels and stays smooth. A change of display scale or screen while the page is open is noticed. Starting share of the screen's pixels: phone at 3x 89% (was 42%), MacBook at 2x 64% (as before) rising with speed. The fast and slow machines were simulated with `A.perf.govern`, not tried on real devices.
+
+87. `why is it blurry?` (after the effects of 86)
+
+Notes on 87: the speed work of 86 had cost sharpness; measured against a full-size picture, only 35-40% of the fine detail was left standing still and under 30% walking. Causes and cures, all in `js/post.js`:
+- The finished picture was drawn at 100% on a 125% display and stretched by the browser: it was raised to 1.25, and then to the display's own scale (88).
+- Textures were read for the smaller inner picture: a mip bias of -0.9 in `map_fragment` asks for finer detail.
+- The temporal upscale averaged over inner pixels: samples are now weighed in finished pixels, and the past is read with a Catmull-Rom filter where there is detail to keep.
+- Standing still (8 frames) switches to a second, larger set of inner pictures (80%), so lettering and grain come up fully; `fx.rest = false` turns it off for timing, and the speed governor ignores those frames.
+- Paid for by `trimShaders()`: 6 shadow samples turned each frame in place of 17, lamp gloss only below roughness 0.5, no sky reflection above roughness 0.8; and by dropping the blurred glass behind the panels.
+Now about 97% of full detail standing still and 60-67% walking. Walking frames take 28-35 ms at High in a 1536 x 760 window at 125% (about 30 a second) on the Iris Xe. When trading size for speed, measure sharpness too (mean Laplacian against a full-size reference), at the display's own scale.
+
 86. Two pasted lists, then `do this`: `Ambient occlusion / Subsurface scattering / Emissive bloom / Aces filming tone mapping` and `Noise displacement / Procedural modelling / Instanced foliage / PBR materials / Shadow mapping / Water shader / Volumetric light / Emissive lighting / Particle systems / Bloom+ colour grading`
 
 Notes on 86: where each one lives.
