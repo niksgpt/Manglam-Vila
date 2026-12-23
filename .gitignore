@@ -7,3 +7,6 @@ walkthrough/debug/plan-ground.png
 __pycache__/
 *.pyc
 *.tmp
+
+# Blender's automatic backup copies
+*.blend1
