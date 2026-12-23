@@ -64,7 +64,7 @@
         '  c = mix(c, gnd, smoothstep(0.0,-0.10,d.y));',
         '  float s = max(dot(d,sun),0.0);',
         '  c += sunCol*(pow(s,5.0)*0.45 + pow(s,600.0)*6.0)*glow;',
-        '  if (stars > 0.0 && d.y > 0.0) { float h = hash(floor(d*190.0)); c += vec3(0.9,0.95,1.0)*step(0.9972,h)*stars*smoothstep(0.0,0.25,d.y)*(0.5+0.5*fract(h*91.0)); }',
+        '  if (stars > 0.0 && d.y > 0.0) { float h = hash(floor(d*190.0)); c += vec3(0.9,0.95,1.0)*step(0.9972,h)*smoothstep(0.42,0.08,length(fract(d*190.0)-0.5))*1.6*stars*smoothstep(0.0,0.25,d.y)*(0.4+0.6*fract(h*91.0)); }',
         '  gl_FragColor = vec4(c*gain + amb,1.0);',
         '  #include <tonemapping_fragment>',
         '  #include <colorspace_fragment>',
@@ -257,9 +257,13 @@
       M.frost.emissiveIntensity = 0.5 * day;
       M.nbwin.emissiveIntensity = 1.5 * night;
       for (const k in base) M[k].envMapIntensity = base[k] * (k === 'glass' || k === 'railglass' ? 1 + 0.5 * night : 1);
-      M.glass.opacity = 0.16 + 0.1 * night;
+      M.glass.opacity = 0.07 + 0.05 * night;
       haloMat.opacity = 0.75 * night;
       for (const m of haloMeshes) m.visible = night > 0.01;
+      // the hour's look for the picture pipeline (light in the air, bloom, colour grade) and for nature
+      const dusk = Math.max(0, 1 - Math.abs(t - 0.74) / 0.14);
+      if (A.fx) A.fx.mood(day, dusk, night, o.c, o.i, o.hor);
+      if (A.natureMood) A.natureMood(o, day, dusk, night);
       if (A.refreshShadows) A.refreshShadows();
     }
     A.tod = 0.55;

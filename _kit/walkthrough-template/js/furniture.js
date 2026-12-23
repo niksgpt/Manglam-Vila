@@ -277,7 +277,7 @@
         tx.colorSpace = T.SRGBColorSpace;
         tx.anisotropy = 8;
         tx.wrapS = tx.wrapT = T.RepeatWrapping;
-        mat = cache2[key] = new T.MeshStandardMaterial({ map: tx, roughness: 0.7 });
+        mat = cache2[key] = new T.MeshStandardMaterial({ map: tx, roughness: 0.7, bumpMap: name === 'tex-hexwood' ? tx : null, bumpScale: 2 }); // the hexagons stand proud of their joints
       }
       const w = a1 - a0, h = z1 - z0, d = thick, asp = P2.w / P2.h;
       // texture coordinates on the face, per foot along (du) and up (dv)
@@ -929,7 +929,13 @@
     put(plant(4.4, M.pot, true), 1.3, 29.8, 0);
     pb('pot', 0.95, 45.75, 5.35, 46.5, 0, 1.3);
     block(0.95, 45.75, 5.35, 46.5);
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 6; i++) { // clipped shrubs in the planter
+      if (has('shrub')) {
+        const s = A.model('shrub', { bark: M.trunk, leaf: M.leafFine, leaf2: M.leafFine2 });
+        s.scale.set(0.3, 0.42 + (i % 3) * 0.05, 0.24); s.rotation.y = i * 2.4; s.position.set(1.15 + i * 0.8, 1.22, 46.12);
+        root.add(s);
+        continue;
+      }
       const s = mesh(cache.ico, i % 2 ? M.leaf : M.leaf2, 1.1 + i * 0.72, 1.75 + (i % 3) * 0.12, 46.12);
       s.scale.set(0.55, 0.62, 0.45);
       root.add(s);

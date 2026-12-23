@@ -11,8 +11,7 @@ Reads index.html and every script it uses and puts the scripts inside the page.
 
   python build.py --share <output.html>
       A fully self-contained copy for publishing as a shareable link: the plans are
-      built in, nothing is read from this folder, and the outer html/head/body
-      tags are left out because the publishing service adds its own.
+      built in and nothing is read from this folder.
 """
 import io
 import os
@@ -75,9 +74,10 @@ html = re.sub(r'\s*<a id="editlink"[^>]*>.*?</a>', '', html)  # the editor is a 
 if re.search(r'<script src="js/', html):
     raise SystemExit('a local script was left un-inlined')
 if SHARE:
-    for tag in (r'<!doctype html>\s*', r'<html[^>]*>\s*', r'</html>\s*', r'<head>\s*', r'</head>\s*', r'<body>\s*', r'</body>\s*',
-                r'<meta charset[^>]*>\s*', r'<meta name="viewport"[^>]*>\s*', r'<link rel="icon"[^>]*>\s*'):
-        html = re.sub(tag, '', html, count=1, flags=re.I)
+    # a complete page, with a short description for search (it names only what the page itself shows)
+    html = html.replace('</title>\n', '</title>\n<meta name="claude:search" content="An interactive 3D walkthrough of a two-storey home. Take the guided tour or walk '
+                        'around by hand, change the time of day and the interior style, and see the house from above as a dollhouse with the roof off. '
+                        'Realistic daylight, garden, pool and night lighting. Also: house tour, architectural walkthrough, virtual home tour, 3D floor plan.">\n', 1)
     html = html.replace(':root {', ':root { color-scheme: dark;', 1)  # the page is dark by design
 io.open(OUT, 'w', encoding='utf-8', newline='\n').write(html)
 print('wrote %s (%d scripts inlined, %d KB%s)' % (OUT, count, len(html.encode('utf-8')) // 1024, ', share copy' if SHARE else ', live plans from js/'))

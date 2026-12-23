@@ -445,7 +445,20 @@ Notes on 49–50:
 
 84. `standing on the door of rear-thin wall` / `back of the house is facing SE 132 degree` / `adjust east west northsouth of the house` / `lat is 026 59'20"N` / `lon 075 51'16"E` / `use blender`
 
-85. `what are the sizes of bed in rooms?` / `ground floor master bedroom and guest room have 6ft by 6ft bed` / `1st floor bedroom has 6ft which is touched to wall and 6.5ft, basically 6ft by 6.5ft`; then: `then push it`
+85. `what are the sizes of bed in rooms?` / `ground floor master bedroom and guest room have 6ft by 6ft bed` / `1st floor bedroom has 6ft which is touched to wall and 6.5ft, basically 6ft by 6.5ft`; then: `then push it`; reply to "Should the 6' be the whole bed, headboard included, not just the mattress?": `Mattress is right`
+
+86. Two pasted lists, then `do this`: `Ambient occlusion / Subsurface scattering / Emissive bloom / Aces filming tone mapping` and `Noise displacement / Procedural modelling / Instanced foliage / PBR materials / Shadow mapping / Water shader / Volumetric light / Emissive lighting / Particle systems / Bloom+ colour grading`
+
+Notes on 86: where each one lives.
+- Already there and kept: ACES tone mapping, PBR materials, sun shadow map, emissive fittings.
+- `js/post.js`, the picture pipeline: depth pre-pass, HDR scene at a reduced inner size, ambient occlusion and volumetric light in one half-size pass (sight lines marched through the sun's shadow map, only inside the house), temporal upscale to full size, bloom from a quarter size (only what is brighter than white), then ACES, colour grading by hour (`fx.mood`, called from `lighting.js`) and vignette.
+- `js/surfaces.js`: subsurface scattering (`A.subsurface`: leaves, curtains, sheers, shades, white marble; the shadow map is read a little nearer the sun so a curtain does not shade its own back), relief from the prints' own light and dark (`RELIEF`), glass that only reflects, wind.
+- `js/nature.js`: ground pushed up by noise (flat by the house, road, pool and compass), instanced trees, shrubs, grass and rocks, the pool's water shader (waves, refraction to a tiled floor, caustics, sun glitter), dust that shows only in sunbeams, fireflies at night.
+- `blender/make_foliage.py` -> `js/foliage-data.js`: neem, ashoka, shrub, grass and rocks grown procedurally in Blender; the rocks use the Displace modifier.
+- The pool (8' x 14') is on the open ground off the NE side, outside the plot, and is not on any drawing: `POOL = null` in `nature.js` removes it.
+- Speed, measured with the card's own timer on this PC (Intel Iris Xe): the old picture took 55-78 ms at 1600 x 900. Built-in 4x smoothing alone cost about 20 ms, so the renderer no longer uses it; the temporal upscale does that work. With every effect on, frames take about 20-25 ms indoors and 26-28 ms outside in a 1536 x 760 window. `govern()` in `main.js` shrinks the inner picture first (down to half), then steps the effects down a level. The Effects button (High, Balanced, Light) fixes the level by hand; `?fx=off` draws plainly.
+- Traps: a leaf or grass blade does not need full PBR (matt shader plus sky light is 10 ms cheaper in the garden); resizing the inner picture must keep the full-size history or edges turn jagged; image textures load a moment after `APP.ready`, so wait before taking test pictures; glass must receive shadows or the sun lights it through the house.
+- `build.py --share` now writes a complete page (doctype, head, body and a search description): the publishing tool no longer adds them.
 
 Notes on 85: before, every double bed had a 6'-0" × 6'-8½" mattress in a frame about 6'-11" wide and 7'-2" to 7'-3" long; the children's singles are 3'-5" × 6'-5" mattresses (3'-11" × 6'-11" frames), unchanged. Bed sizes as sold in India (6 × 6, 6 × 6½) name the mattress, so `bedR(R, twin, [width, length])` now sizes the mattress and scales the frame round it: guest room and ground-floor master 6' × 6', first-floor master 6' × 6'-6" with the 6' side on the wall. The headboard's back stays on its wall and the bed shortens at its foot; `userData.footIn` says by how much, and the benches at the foot of the master beds move in by it. Frames are now about 6'-11" wide and 6'-6" (ground) or 6'-11" (first floor) long, headboard included.
 

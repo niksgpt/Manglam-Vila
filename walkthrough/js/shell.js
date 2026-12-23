@@ -102,7 +102,7 @@
       const m = new T.Mesh(merge(this.b[key]), A.M[mk]);
       const see = mk === 'glass' || mk === 'railglass';
       m.castShadow = !see && grp !== 'ctx'; // the houses around do not shade this one, so low sun still reaches it
-      m.receiveShadow = !see;
+      m.receiveShadow = true; // glass too, or the sun would light it through the house
       if (see) m.renderOrder = 5;
       m.name = key;
       groups[grp].add(m);
@@ -718,9 +718,10 @@
     // E = the level everything outside stands on (a little above the outside ground)
     const E = GR ? GF + GR.PORCH + 0.2 : GF;
     const cb = (mk, x0, y0, x1, y1, z0, z1) => box(mk, x0, y0, x1, y1, z0, z1, 'ctx');
-    cb('ground', -140, -120, 170, 54.5, E - 2, E - 0.3);
+    const wild = !!A.buildNature; // nature.js lays the ground, trees and garden
+    if (!wild) cb('ground', -140, -120, 170, 54.5, E - 2, E - 0.3);
     cb('road', -140, 54.5, 170, 78, E - 2, E - 0.45);
-    cb('ground', -140, 78, 170, 200, E - 2, E - 0.3);
+    if (!wild) cb('ground', -140, 78, 170, 200, E - 2, E - 0.3);
     // a compass rose in the ground off the house's NE side (modelled in Blender), turned to true north
     // from the site file (js/site-data.js: the rear faces SITE.rearBearing degrees from north)
     if (HAS('compass') && window.SITE) piece('compass', { base: 'travertine', inlay: 'gilt', dark: 'plaque', north: 'compassRed', letters: 'plaque' }, -9, 10, E - 0.3, (window.SITE.rearBearing * Math.PI) / 180, 1, 1, 1, 'ctx');
@@ -773,10 +774,10 @@
     B.flush(groups);
     for (const m of extra) groups[m.userData.grp || 'main'].add(m);
 
-    // trees along the road
+    // trees along the road (plain ones, only when nature.js is not there)
     const trunkG = new T.CylinderGeometry(0.5, 0.7, 9, 8);
     const crownG = new T.IcosahedronGeometry(5.5, 1);
-    for (const [x, y, s] of [[-14, 81, 1], [16, 81.5, 1.2], [44, 81, 0.9], [72, 82, 1.1], [-46, 81, 1], [-12, 58, 0.8], [40, 58.5, 0.9], [-17, 21, 1.0], [-16, -13, 0.9], [9, -21, 1.1], [27, -23, 0.95], [-19, 41, 0.85], [-30, 6, 1.1], [44, -30, 1.0]]) {
+    if (!wild) for (const [x, y, s] of [[-14, 81, 1], [16, 81.5, 1.2], [44, 81, 0.9], [72, 82, 1.1], [-46, 81, 1], [-12, 58, 0.8], [40, 58.5, 0.9], [-17, 21, 1.0], [-16, -13, 0.9], [9, -21, 1.1], [27, -23, 0.95], [-19, 41, 0.85], [-30, 6, 1.1], [44, -30, 1.0]]) {
       const tr = new T.Mesh(trunkG, M.trunk);
       tr.position.set(x, E + 4.5 * s, y);
       tr.scale.setScalar(s);

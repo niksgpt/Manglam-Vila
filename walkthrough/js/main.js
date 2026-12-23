@@ -11,16 +11,18 @@
     }
     const T = THREE;
     const canvas = document.getElementById('view');
-    let renderer;
+    let renderer, usePost = false;
     try {
-      renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+      usePost = !!(A.buildPost && A.fxSupported && A.fxSupported()) && !/[?&](debug=plan|fx=off)/.test(location.search);
+      // the picture pipeline (post.js) smooths edges itself, so the costly built-in smoothing stays off
+      renderer = new T.WebGLRenderer({ canvas, antialias: !usePost, powerPreference: 'high-performance' });
     } catch (err) {
       msg.textContent = 'This browser could not start 3D graphics (WebGL).';
       return;
     }
     const PR_MAX = Math.min(window.devicePixelRatio || 1, 1.5);
     let pr = Math.min(PR_MAX, 1.25);
-    renderer.setPixelRatio(pr);
+    renderer.setPixelRatio(usePost ? 1 : pr);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFShadowMap;
     // Nothing in the scene moves, so the sun's shadows are drawn once, not every frame.
@@ -38,10 +40,16 @@
     const debug = params.get('debug');
 
     A.buildMaterials();
+    if (A.buildSurfaces) A.buildSurfaces(); // light through leaves and cloth, relief, glass (surfaces.js)
     if (A.setStyle) { A.setStyle(params.get('style') || 'luxury'); A.bindStyleButtons(); }
     A.buildShell(scene);
     if (A.buildFurniture && debug !== 'plan') A.buildFurniture(scene);
+    // the picture pipeline: AO, light shafts, temporal upscaling, bloom, ACES and colour grading (post.js)
+    const post = usePost ? A.buildPost(renderer, scene, camera) : null;
+    A.fx = post;
+    if (A.buildNature && debug !== 'plan') A.buildNature(scene); // foliage, ground, water, particles (nature.js)
     A.buildLighting(scene, renderer);
+    if (post) post.prepass();
 
     // Mirrors: photograph each room once from its middle and use that as the reflection.
     /* What is shown: 'none' = everything, 'first' = roof off, 'ground' = the first
@@ -54,6 +62,7 @@
       g.ceil.visible = A.cut === 'none';
       g.main.visible = !ground;
       if (g.furn) g.furn.visible = !ground;
+      if (A.natureCut) A.natureCut(A.cut);
       renderer.clippingPlanes = ground ? [cutPlane] : [];
       A.refreshShadows();
     };
@@ -87,7 +96,9 @@
       if (debug === 'plan') return;
       const old = A.groups.furnAll;
       if (old) { scene.remove(old); old.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+      if (A.relief) A.relief();
       A.buildFurniture(scene);
+      if (post) post.prepass(['furn', 'gfurn']);
       A.setCut(A.cut);
       nearFloor = null;
       try { mirrorShots(); } catch (err) { /* keep the old reflections */ }
@@ -113,7 +124,7 @@
       set(A.groups.gmain, f === 'ground' ? 0 : 1); set(A.groups.gfurn, f === 'ground' ? 2 : 3);
     }
 
-    let render = () => { orderFloors(); renderer.render(scene, camera); };
+    let render = (dt) => { orderFloors(); if (A.natureStep) A.natureStep(dt || 0, camera); if (post) post.render(dt || 0); else renderer.render(scene, camera); };
     let tick = null;
 
     if (debug === 'plan') {
@@ -155,9 +166,16 @@
       camera.lookAt(14, 4, 18);
     }
 
+    // the canvas keeps its size; with the pipeline only the inner picture is drawn smaller when frames are slow
+    function fit() {
+      const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
+      if (post) { const k = Math.min(window.devicePixelRatio || 1, post.out()); const pw = Math.round(w * k), ph = Math.round(h * k); if (canvas.width !== pw || canvas.height !== ph) renderer.setSize(pw, ph, false); post.setSize(pw, ph); }
+      else renderer.setSize(w, h, false);
+    }
+    A.fit = fit;
     function resize() {
       const w = canvas.clientWidth, h = canvas.clientHeight;
-      renderer.setSize(w, h, false);
+      fit();
       camera.aspect = w / h;
       camera.fov = w >= h ? 64 : 78;
       camera.updateProjectionMatrix();
@@ -166,6 +184,42 @@
     resize();
 
     let last = performance.now(), acc = 0, count = 0, warm = 0;
+    /* With the pipeline: aim for a steady 30 to 60 frames a second. The inner picture shrinks first (the
+       temporal upscale hides most of it); if that is not enough on this machine, the effects step down a level. */
+    let low = 0, tooBig = 9, tooBigAt = 0;
+    const order = ['high', 'balanced', 'light'];
+    function govern(avg) {
+      if (document.hidden || A.holdScale) return; // an unseen page runs slowly on purpose: that says nothing about speed
+      const now = performance.now();
+      if (avg > 1 / 34) {
+        if (post.setScale(post.scale * (avg > 1 / 22 ? 0.82 : 0.9))) { tooBig = post.scale * 1.08; tooBigAt = now; low = 0; }
+        else if (avg > 1 / 27 && A.fxAuto !== false && ++low >= 3) { // already at its smallest and still slow
+          const i = order.indexOf(post.level);
+          if (i < 2) { low = 0; A.setEffects(order[i + 1], true); }
+        }
+      } else {
+        low = 0;
+        const up = post.scale * 1.06; // sharpen again, but not straight back to a size that was just too slow
+        if (avg < 1 / 50 && (up < tooBig || now - tooBigAt > 30000)) post.setScale(up);
+      }
+      warm = 20; // let the new size settle before judging again
+    }
+    /* Effects button: High, Balanced, Light. Chosen by hand it stays; otherwise it follows the machine. */
+    A.setEffects = (name, auto) => {
+      if (!post) return;
+      post.setLevel(name); fit();
+      if (!auto) { A.fxAuto = false; try { localStorage.setItem('mv-effects', name); } catch (err) { /* not remembered */ } }
+      const b = document.getElementById('fxbtn');
+      if (b) b.textContent = 'Effects: ' + name[0].toUpperCase() + name.slice(1);
+    };
+    {
+      const b = document.getElementById('fxbtn');
+      if (b && !post) b.style.display = 'none';
+      if (b && post) b.addEventListener('click', () => A.setEffects(order[(order.indexOf(post.level) + 1) % 3]));
+      let want = params.get('fx');
+      if (!want) try { want = localStorage.getItem('mv-effects'); } catch (err) { /* first visit */ }
+      if (post) { if (order.includes(want)) A.setEffects(want); else A.setEffects('high', true); }
+    }
     A.perf = { fps: 0, pr };
     function frame(now) {
       const raw = (now - last) / 1000, dt = Math.min(0.1, raw);
@@ -173,7 +227,7 @@
       if (tick) tick(dt);
       const changing = A.todStep && !debug ? A.todStep(dt) : false;
       if (A.updateLights && !debug) A.updateLights(camera.position, A.viewFloor || false);
-      render();
+      render(dt);
       // Keep the motion smooth: if frames are slow, draw at a lower resolution; if
       // there is headroom, sharpen up again. (Not judged while the sun is being moved:
       // those frames redraw the shadows and are slower for a moment.)
@@ -183,6 +237,7 @@
           const avg = acc / count;
           acc = 0; count = 0;
           A.perf.fps = Math.round(1 / avg);
+          if (post) { govern(avg); requestAnimationFrame(frame); return; }
           let next = pr;
           if (avg > 1 / 42 && pr > 0.6) next = Math.max(0.6, pr * 0.85);
           else if (avg < 1 / 56 && pr < PR_MAX) next = Math.min(PR_MAX, pr * 1.08);
@@ -192,8 +247,8 @@
       requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);
-    A.renderOnce = () => { if (tick) tick(0); if (A.updateLights && !debug) A.updateLights(camera.position, A.viewFloor || false); render(); };
-    A.step = (dt) => { if (tick) tick(dt); if (A.todStep && !debug) A.todStep(dt); if (A.updateLights && !debug) A.updateLights(camera.position, A.viewFloor || false); render(); }; // advance by hand, for checking
+    A.renderOnce = () => { if (tick) tick(0); if (A.updateLights && !debug) A.updateLights(camera.position, A.viewFloor || false); render(0); };
+    A.step = (dt) => { if (tick) tick(dt); if (A.todStep && !debug) A.todStep(dt); if (A.updateLights && !debug) A.updateLights(camera.position, A.viewFloor || false); render(dt); }; // advance by hand, for checking
 
     const ld = document.getElementById('loading');
     ld.classList.add('hide');
